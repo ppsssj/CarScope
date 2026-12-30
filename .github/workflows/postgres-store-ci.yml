@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   postgres-integration:
-    runs-on: ubuntu-latest
+    # Pinned: PG_CLIENT_BIN below is the PostgreSQL 16 client that ships with the 24.04 image. 26.04 (`ubuntu-latest`) has none.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
