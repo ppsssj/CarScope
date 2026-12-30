@@ -18,7 +18,9 @@ concurrency:
 jobs:
   unit:
     name: Auth flow (MOCK), JWT verifier, input rules, server, boundaries
-    runs-on: ubuntu-latest
+    # Pinned: `ubuntu-latest` is now 26.04, which the locked Playwright 1.56.1 cannot install a browser on.
+    # Move to a newer image together with a Playwright upgrade.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
