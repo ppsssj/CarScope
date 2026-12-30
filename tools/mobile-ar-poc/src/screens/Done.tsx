@@ -4,53 +4,15 @@ import { Dock, Heading, Section } from "../ui/kit";
 import { Guide } from "../Guide";
 import { Outcome } from "./Review";
 import type { StepProps } from "./types";
+import {
+  RETRYABLE,
+  STOPPED,
+  completionBody,
+  deliveryNote,
+  deliverySteps,
+} from "../delivery-copy.mjs";
 
-const RETRYABLE = ["FAILED_NETWORK", "FAILED_TIMEOUT", "RATE_LIMITED"];
-const STOPPED = [
-  "CANCELLED",
-  "REJECTED_EXPIRED",
-  "REJECTED_CLOSED",
-  "REJECTED_CONFLICT",
-  "REJECTED_INVALID",
-  "REJECTED_UNAUTHORIZED",
-];
 type Tone = "done" | "active" | "waiting" | "error";
-
-/**
- * The four facts stay separate: the person completed it, the phone sent it,
- * the server took it, the vehicle app took it. A server receipt never reads
- * as a vehicle receipt; failures say what is uncertain.
- */
-export function deliverySteps(sync: SyncSnapshot) {
-  const failed = RETRYABLE.includes(sync.display),
-    stopped = STOPPED.includes(sync.display),
-    accepted = sync.display === "ACCEPTED";
-  const send: [Tone, string] = sync.received
-    ? ["done", "결과를 보냈어요."]
-    : sync.display === "SENDING"
-      ? ["active", "보내고 있어요."]
-      : failed
-        ? ["error", "전송을 확인하지 못했어요. 같은 결과로 다시 보낼 수 있어요."]
-        : stopped
-          ? ["error", "이 연결로는 더 보낼 수 없어요."]
-          : ["waiting", "아직 보내지 않았어요."];
-  const server: [Tone, string] = sync.received
-    ? ["done", "서버가 결과를 접수했어요."]
-    : ["waiting", "서버 접수를 확인하기 전이에요."];
-  const vehicle: [Tone, string] = accepted
-    ? ["done", "차량 앱이 받아 점검 이력에 저장했어요."]
-    : sync.received && sync.display === "CANCELLED"
-      ? ["error", "차량에서 점검을 취소했어요."]
-      : sync.received
-        ? ["active", "차량 앱이 받기를 기다리고 있어요."]
-        : ["waiting", "차량 앱 수신 전이에요."];
-  return [
-    { title: "점검 확정", tone: "done" as Tone, text: "직접 고른 내용으로 기록했어요." },
-    { title: "서버로 보내기", tone: send[0], text: send[1] },
-    { title: "서버 접수", tone: server[0], text: server[1] },
-    { title: "차량 앱 수신", tone: vehicle[0], text: vehicle[1] },
-  ];
-}
 
 const TONE_LABEL: Record<Tone, string> = {
   done: "완료",
@@ -83,7 +45,7 @@ function Delivery({ sync }: { sync: SyncSnapshot }) {
         className={problem ? "cb-note cb-note-caution" : "cb-note"}
         data-sync-state={sync.display}
       >
-        {sync.message}
+        {deliveryNote(sync)}
       </p>
       <p className="cb-caption">
         차량 앱의 자동 접수는 소유자의 승인이나 차량 안전 판정이 아니에요. AVD의
@@ -110,11 +72,7 @@ export function Done(
         headingRef={p.headingRef}
         eyebrow="4단계 · 기록 완료"
         title="점검을 기록했어요"
-        body={
-          sync
-            ? "기록은 아직 이 휴대폰에만 있어요. 차량에 보내려면 아래 버튼을 눌러 주세요."
-            : "이 기록은 이 화면에서만 볼 수 있어요."
-        }
+        body={completionBody(sync, recordValid)}
       />
       <Outcome status={p.resultStatus} label="사용자 보고" />
       {state.record?.completedAt && (
