@@ -154,6 +154,9 @@ const button = (label) =>
     exact: true,
   });
 const step = () => page.locator("body").getAttribute("data-step");
+// The line under the title on the completion screen.
+const completionSays = async (text) =>
+  assert.equal(await page.locator(".cb-heading .cb-body").innerText(), text);
 const noOverflow = async () =>
   assert.ok(
     await page.evaluate(
@@ -483,7 +486,18 @@ try {
     ["done", "done", "done", "active"],
   );
   assert.equal((await paired.receiver.view()).sessionState, "RESULT_SUBMITTED");
+  await completionSays("서버가 결과를 접수했어요. 차량 앱이 받으면 아래에 표시돼요.");
   await capture("after-server-receipt");
+  // A status check that fails after the receipt must not read as a failed send.
+  await context.setOffline(true);
+  await button("수신 상태 다시 확인").click();
+  await syncState("FAILED_NETWORK");
+  await completionSays("서버가 결과를 접수했어요. 차량 앱이 받으면 아래에 표시돼요.");
+  assert.equal(await page.getByText("보내지 못했어요").count(), 0);
+  assert.equal(await button("같은 결과 다시 보내기").count(), 0);
+  await context.setOffline(false);
+  await button("수신 상태 다시 확인").click();
+  await syncState("SENT");
   const view = await paired.receiver.view();
   await paired.receiver.accept(view.resultDigest);
   await syncState("ACCEPTED");
@@ -492,6 +506,7 @@ try {
     "done",
   );
   await onePrimary("vehicle receipt");
+  await completionSays("차량 앱이 결과를 받아 점검 이력에 저장했어요.");
   await capture("after-vehicle-receipt");
   await axe("vehicle-receipt");
   const invite = paired.session.fragment.split("invite=")[1];
@@ -515,6 +530,7 @@ try {
       .evaluateAll((l) => l.map((e) => e.dataset.tone)),
     ["done", "error", "waiting", "waiting"],
   );
+  await completionSays("서버가 접수했는지 확인하지 못했어요. 연결을 확인하고 아래 버튼을 눌러 주세요.");
   await capture("after-network-error");
   await context.setOffline(false);
   await button("같은 결과 다시 보내기").click();
@@ -550,12 +566,32 @@ try {
     await button("차량으로 결과 보내기").getAttribute("aria-disabled"),
     "true",
   );
+  await completionSays("이 연결로는 결과를 보낼 수 없어요. 차량에서 QR을 다시 만들어 주세요.");
   pass("vehicle cancellation stops submission");
   paired = await pair();
   now = paired.session.expiresAt + 1;
   await complete();
   await syncState("REJECTED_EXPIRED");
+  await completionSays("이 연결로는 결과를 보낼 수 없어요. 차량에서 QR을 다시 만들어 주세요.");
   pass("session expiration is recoverable only with a new QR");
+  // Cancelled or expired after the server took the result: sent stays sent, and nothing keeps waiting.
+  for (const [end, state, body] of [
+    [(p) => p.receiver.cancel(), "CANCELLED", "결과를 보냈지만 차량에서 점검을 취소했어요."],
+    [(p) => { now = p.session.expiresAt + 1; }, "REJECTED_EXPIRED", "결과를 보냈지만 차량 앱이 받았는지는 확인하지 못했어요."],
+  ]) {
+    paired = await pair();
+    await complete();
+    await button("차량으로 결과 보내기").click();
+    await syncState("SENT");
+    await end(paired);
+    await syncState(state);
+    await completionSays(body);
+    assert.deepEqual(
+      await page.locator(".cb-timeline li").evaluateAll((l) => l.map((e) => e.dataset.tone)),
+      ["done", "done", "done", "error"],
+    );
+  }
+  pass("completion text follows the delivery state after receipt, failed status check, cancellation and expiry");
   // Real relay and MOCK providers. No external processing or real photo.
   paired = await pair();
   await safety();
